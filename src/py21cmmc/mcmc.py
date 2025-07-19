@@ -6,7 +6,7 @@ from cmath import log
 from concurrent.futures import ProcessPoolExecutor
 from os import mkdir, path
 from py21cmfast import yaml
-from py21cmfast._utils import ParameterError
+from py21cmfast.wrapper.exceptions import ParameterError
 
 from .cosmoHammer import (
     CosmoHammerSampler,
