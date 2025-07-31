@@ -1,6 +1,7 @@
 """Module containing 21CMMC likelihoods."""
 import logging
 import numpy as np
+import py21cmfast as p21
 from cached_property import cached_property
 from io import IOBase
 from os import path, rename
@@ -1184,6 +1185,7 @@ class LikelihoodPlanck(LikelihoodBase):
         tau_mean=0.0569,
         tau_sigma_u=0.0073,
         tau_sigma_l=0.0066,
+        lc_use_node_redshifts=True,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -1199,6 +1201,7 @@ class LikelihoodPlanck(LikelihoodBase):
         self.n_z_interp = 25
         self.z_extrap_min = 5.0
         self.z_extrap_max = 30.0
+        self.lc_use_node_redshifts = lc_use_node_redshifts
 
     def computeLikelihood(self, model):
         """
@@ -1255,15 +1258,28 @@ class LikelihoodPlanck(LikelihoodBase):
 
         elif self._is_lightcone:
             lc = ctx.get("lightcone")
-
-            redshifts = lc.node_redshifts
-            xHI = lc.global_xHI
+            if self.lc_use_node_redshifts:
+                redshifts = lc.inputs.node_redshifts
+                xHI = lc.global_quantities["neutral_fraction"]
+            else:
+                redshifts = lc.lightcone_redshifts
+                xHI = lc.lightcones["neutral_fraction"].mean((0, 1))
             tau_err = 0.0
+            inputs = lc.inputs
 
         else:
             redshifts = self.core_primary.redshift
-            xHI = [np.mean(x.xH_box) for x in ctx.get("xHI")]
+            xHI = [np.mean(x) for x in ctx.get("neutral_fraction")]
             tau_err = 0.0
+            # this is probably wrong, for now I don't see why tau allows coeval
+            inputs = p21.InputParameters(
+                random_seed=self.core_primary.initial_conditions_seed,
+                cosmo_params=self.core_primary.cosmo_params,
+                astro_params=self.core_primary.astro_params,
+                simulation_options=self.core_primary.simulation_options,
+                astro_options=self.core_primary.astro_options,
+                matter_options=self.core_primary.matter_options,
+            )
 
         if not self._is_emu:
             if len(redshifts) < 3:
@@ -1291,14 +1307,17 @@ class LikelihoodPlanck(LikelihoodBase):
             # Set up the arguments for calculating the estimate of the optical depth.
             # Once again, performed using command line code.
             # TODO: not sure if this works.
-            tau_value = lib.compute_tau(
-                user_params=self.core_primary.user_params,
-                cosmo_params=self.core_primary.cosmo_params,
+            tau_value = lib.cfuncs.compute_tau(
+                inputs=inputs,
                 redshifts=z_extrap,
                 global_xHI=xHI,
             )
 
         return {"tau": tau_value, "tau_err": tau_err}
+
+    def store(self, model, storage):
+        """Store the model into backend storage."""
+        storage.update({"tau_cmb": model["tau"]})
 
 
 class LikelihoodNeutralFraction(LikelihoodBase):
