@@ -595,7 +595,6 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
 
                 if self.noise_spline:
                     noise = self.noise_spline[i](m["k"][mask])
-
                 # TODO: if moduncert depends on model, not data, then it should appear
                 #  as -0.5 log(sigma^2) term below.
                 lnl += -0.5 * np.sum(
@@ -642,7 +641,7 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
             for bt in brightness_temp:
                 power, k = self.compute_power(
                     bt,
-                    self.user_params.BOX_LEN,
+                    self.paired_core.simulation_options.BOX_LEN,
                     self.n_psbins,
                     log_bins=self.logk,
                     ignore_k_zero=self.ignore_k_zero,
@@ -853,7 +852,11 @@ class Likelihood1DPowerLightcone(Likelihood1DPowerCoeval):
 
                 power, k = self.compute_power(
                     brightness_temp.brightness_temp[:, :, start:end],
-                    (self.user_params.BOX_LEN, self.user_params.BOX_LEN, chunklen),
+                    (
+                        self.paired_core.simulation_options.BOX_LEN,
+                        self.paired_core.simulation_options.BOX_LEN,
+                        chunklen,
+                    ),
                     self.n_psbins,
                     log_bins=self.logk,
                     ignore_kperp_zero=self.ignore_kperp_zero,
