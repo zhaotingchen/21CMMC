@@ -11,8 +11,9 @@ import numpy as np
 import py21cmfast as p21
 import warnings
 from os import path
-from scipy.interpolate import interp1d
 from py21cmfast.io.caching import OutputCache
+from scipy.interpolate import interp1d
+
 from py21cmmc.cosmoHammer import Params
 
 from . import _utils as ut
@@ -402,7 +403,9 @@ class CoreCoevalModule(CoreBase):
         # If modifying cosmo, we don't want to do this, because we'll create them
         # on the fly on every iteration.
         if (
-            all(p not in self.cosmo_params.asdict().keys() for p in self.parameter_names)
+            all(
+                p not in self.cosmo_params.asdict().keys() for p in self.parameter_names
+            )
             and not self.change_seed_every_iter
         ):
             logger.info("Initializing default boxes for the entire chain.")
@@ -473,7 +476,7 @@ class CoreCoevalModule(CoreBase):
             Parameter object from cosmoHammer
         """
         ap_dict = copy.copy(self.astro_params.asdict())
-        cp_dict = copy.copy(self.cosmo_params.asdict()) 
+        cp_dict = copy.copy(self.cosmo_params.asdict())
 
         # the dictionary always returns the full parameter set right?
         ap_dict.update(
@@ -506,7 +509,15 @@ class CoreLightConeModule(CoreCoevalModule):
     * ``lightcone``: a :class:`~py21cmfast.LightCone` instance.
     """
 
-    def __init__(self, *, name="", max_redshift=None, **kwargs):
+    def __init__(
+        self,
+        *,
+        name="",
+        max_redshift=None,
+        z_step_factor=1.1,
+        lightcone_quantities=None,
+        **kwargs,
+    ):
         if "ctx_variables" in kwargs:
             warnings.warn(
                 "ctx_variables does not apply to the lightcone module (at least not yet). It will "
@@ -516,6 +527,10 @@ class CoreLightConeModule(CoreCoevalModule):
         super().__init__(**kwargs)
         self.max_redshift = max_redshift
         self.name = name
+        self.z_step_factor = z_step_factor
+        self.lightcone_quantities = lightcone_quantities
+        if self.lightcone_quantities is None:
+            self.lightcone_quantities = ("brightness_temp", "neutral_fraction")
 
     def setup(self):
         """Setup the chain."""
@@ -530,21 +545,38 @@ class CoreLightConeModule(CoreCoevalModule):
         # If modifying cosmo, we don't want to do this, because we'll create them
         # on the fly on every iteration.
         if (
-            all(p not in self.cosmo_params.self.keys() for p in self.parameter_names)
+            all(
+                p not in self.cosmo_params.asdict().keys() for p in self.parameter_names
+            )
             and not self.change_seed_every_iter
         ):
             logger.info("Initializing default boxes for the entire chain.")
-            lightcone = p21.run_lightcone(
-                redshift=self.redshift[0],
-                max_redshift=self.max_redshift,
-                user_params=self.user_params,
+            inputs = p21.InputParameters(
+                random_seed=self.initial_conditions_seed,
                 cosmo_params=self.cosmo_params,
                 astro_params=self.astro_params,
-                flag_options=self.flag_options,
+                simulation_options=self.simulation_options,
+                astro_options=self.astro_options,
+                matter_options=self.matter_options,
+            )
+            inputs = inputs.with_logspaced_redshifts(
+                zmin=self.redshift[0],
+                zmax=self.max_redshift,
+                zstep_factor=self.z_step_factor,
+            )
+            lc_cfg = p21.RectilinearLightconer.between_redshifts(
+                min_redshift=self.redshift[0],
+                max_redshift=self.max_redshift,
+                resolution=inputs.simulation_options.cell_size,
+                quantities=["brightness_temp"],
+            )
+            cache = OutputCache(self.io_options["cache_dir"])
+            lightcone = p21.run_lightcone(
+                lightconer=lc_cfg,
+                inputs=inputs,
                 write=True,
                 regenerate=self.regenerate,
-                direc=self.io_options["cache_dir"],
-                random_seed=self.initial_conditions_seed,
+                cache=cache,
                 **self.global_params,
             )
 
@@ -559,27 +591,41 @@ class CoreLightConeModule(CoreCoevalModule):
         astro_params, cosmo_params = self._update_params(ctx.getParams())
 
         # TODO: make it a option that users can decide
-        lightcone_quantities = (
-            "brightness_temp",
-            "xH_box",
-            "temp_kinetic_all_gas",
-            "Gamma12_box",
-            "density",
+        # lightcone_quantities = (
+        #    "brightness_temp",
+        #    "xH_box",
+        #    "temp_kinetic_all_gas",
+        #    "Gamma12_box",
+        #    "density",
+        # )
+        lightcone_quantities = self.lightcone_quantities
+        inputs = p21.InputParameters(
+            random_seed=self.initial_conditions_seed,
+            cosmo_params=cosmo_params,
+            astro_params=astro_params,
+            simulation_options=self.simulation_options,
+            astro_options=self.astro_options,
+            matter_options=self.matter_options,
         )
+        inputs = inputs.with_logspaced_redshifts(
+            zmin=self.redshift[0],
+            zmax=self.max_redshift,
+            zstep_factor=self.z_step_factor,
+        )
+        lc_cfg = p21.RectilinearLightconer.between_redshifts(
+            min_redshift=self.redshift[0],
+            max_redshift=self.max_redshift,
+            resolution=inputs.simulation_options.cell_size,
+            quantities=lightcone_quantities,
+        )
+        cache = OutputCache(self.io_options["cache_dir"])
 
         lightcone = p21.run_lightcone(
-            redshift=self.redshift[0],
-            max_redshift=self.max_redshift,
-            astro_params=astro_params,
-            flag_options=self.flag_options,
-            cosmo_params=cosmo_params,
-            user_params=self.user_params,
-            regenerate=False,
-            random_seed=self.initial_conditions_seed,
-            write=self.io_options["cache_mcmc"],
-            direc=self.io_options["cache_dir"],
-            lightcone_quantities=lightcone_quantities,
-            global_quantities=lightcone_quantities,
+            lightconer=lc_cfg,
+            inputs=inputs,
+            write=True,
+            regenerate=self.regenerate,
+            cache=cache,
             **self.global_params,
         )
 

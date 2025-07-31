@@ -678,6 +678,10 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
             raise ValueError(
                 "You've got more than one CoreCoevalModule / Core21cmEMU with the same name -- they will overwrite each other!"
             )
+        if len(paired) == 0:
+            raise ValueError(
+                "No CoreCoevalModule / Core21cmEMU with the same name found!"
+            )
         return paired[0]
 
 
@@ -830,28 +834,28 @@ class Likelihood1DPowerLightcone(Likelihood1DPowerCoeval):
                 data.append(tmp_data)
 
         else:
-            brightness_temp = ctx.get("lightcone")
+            lc = ctx.get("lightcone")
             data = []
             chunk_indices = list(
                 range(
                     0,
-                    brightness_temp.n_slices,
-                    round(brightness_temp.n_slices / self.nchunks),
+                    lc.n_slices,
+                    round(lc.n_slices / self.nchunks),
                 )
             )
 
             if len(chunk_indices) > self.nchunks:
                 chunk_indices = chunk_indices[:-1]
 
-            chunk_indices.append(brightness_temp.n_slices)
+            chunk_indices.append(lc.n_slices)
 
             for i in range(self.nchunks):
                 start = chunk_indices[i]
                 end = chunk_indices[i + 1]
-                chunklen = (end - start) * brightness_temp.cell_size
+                chunklen = (end - start) * lc.cell_size
 
                 power, k = self.compute_power(
-                    brightness_temp.brightness_temp[:, :, start:end],
+                    lc.lightcones["brightness_temp"][:, :, start:end],
                     (
                         self.paired_core.simulation_options.BOX_LEN,
                         self.paired_core.simulation_options.BOX_LEN,
@@ -891,7 +895,10 @@ class Likelihood1DPowerLightcone(Likelihood1DPowerCoeval):
             raise ValueError(
                 "You've got more than one CoreCoevalModule / Core21cmEMU with the same name -- they will overwrite each other!"
             )
-
+        if len(paired) == 0:
+            raise ValueError(
+                "No CoreLightConeModule / Core21cmEMU with the same name found!"
+            )
         return paired[0]
 
 
