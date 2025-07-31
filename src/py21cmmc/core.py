@@ -12,7 +12,7 @@ import py21cmfast as p21
 import warnings
 from os import path
 from scipy.interpolate import interp1d
-
+from py21cmfast.io.caching import OutputCache
 from py21cmmc.cosmoHammer import Params
 
 from . import _utils as ut
@@ -237,9 +237,11 @@ class CoreCoevalModule(CoreBase):
     ----------
     redshift : float or array_like
          The redshift(s) at which to evaluate the coeval cubes.
-    user_params : dict or :class:`~py21cmfast.UserParams`
+    simulation_options : dict or :class:`~py21cmfast.SimulationOptions`
         Parameters affecting the overall dimensions of the cubes.
-    flag_options : dict or :class:`~py21cmfast.FlagOptions`
+    matter_options : dict or :class:`~py21cmfast.MatterOptions`
+        Parameters affecting the dark matter and halo fields.
+    astro_options : dict or :class:`~py21cmfast.AstroOptions`
         Options affecting choices for how the reionization is calculated.
     astro_params : dict or :class:`~py21cmfast.AstroParams`
         Astrophysical parameters of reionization.
@@ -321,13 +323,14 @@ class CoreCoevalModule(CoreBase):
     def __init__(
         self,
         redshift,
-        user_params=None,
-        flag_options=None,
+        simulation_options=None,
+        astro_options=None,
         astro_params=None,
+        matter_options=None,
         cosmo_params=None,
         regenerate=True,
         change_seed_every_iter=False,
-        ctx_variables=("brightness_temp", "xH_box"),
+        ctx_variables=("brightness_temp", "neutral_fraction"),
         initial_conditions_seed=None,
         global_params=None,
         **io_options,
@@ -338,10 +341,21 @@ class CoreCoevalModule(CoreBase):
         if not hasattr(self.redshift, "__len__"):
             self.redshift = [self.redshift]
 
-        self.user_params = p21.UserParams(user_params)
-        self.flag_options = p21.FlagOptions(flag_options)
-        self.astro_params = p21.AstroParams(astro_params)
-        self.cosmo_params = p21.CosmoParams(cosmo_params)
+        # it seems that if a dict, the input can not be directly passed to
+        # ``p21.AstroOptions`` etc. Need to use ``p21.InputParameters`` to pass the input.
+        ip = p21.InputParameters(
+            random_seed=1,
+            cosmo_params=cosmo_params,
+            matter_options=matter_options,
+            astro_options=astro_options,
+            simulation_options=simulation_options,
+            astro_params=astro_params,
+        )
+        self.simulation_options = ip.simulation_options
+        self.astro_options = ip.astro_options
+        self.astro_params = ip.astro_params
+        self.cosmo_params = ip.cosmo_params
+        self.matter_options = ip.matter_options
         self.change_seed_every_iter = change_seed_every_iter
         self.initial_conditions_seed = initial_conditions_seed
 
@@ -388,20 +402,25 @@ class CoreCoevalModule(CoreBase):
         # If modifying cosmo, we don't want to do this, because we'll create them
         # on the fly on every iteration.
         if (
-            all(p not in self.cosmo_params.self.keys() for p in self.parameter_names)
+            all(p not in self.cosmo_params.asdict().keys() for p in self.parameter_names)
             and not self.change_seed_every_iter
         ):
             logger.info("Initializing default boxes for the entire chain.")
-            coeval = p21.run_coeval(
-                redshift=self.redshift,
-                user_params=self.user_params,
+            inputs = p21.InputParameters(
+                random_seed=self.initial_conditions_seed,
                 cosmo_params=self.cosmo_params,
                 astro_params=self.astro_params,
-                flag_options=self.flag_options,
+                simulation_options=self.simulation_options,
+                astro_options=self.astro_options,
+                matter_options=self.matter_options,
+            )
+            cache = OutputCache(self.io_options["cache_dir"])
+            coeval = p21.run_coeval(
+                out_redshifts=self.redshift,
+                inputs=inputs,
                 write=True,
                 regenerate=self.regenerate,
-                direc=self.io_options["cache_dir"],
-                random_seed=self.initial_conditions_seed,
+                cache=cache,
                 **self.global_params,
             )
 
@@ -419,16 +438,21 @@ class CoreCoevalModule(CoreBase):
         logger.debug(f"CosmoParams: {cosmo_params}")
 
         # Call C-code
-        coeval = p21.run_coeval(
-            redshift=self.redshift,
-            astro_params=astro_params,
-            cosmo_params=cosmo_params,
-            flag_options=self.flag_options,
-            user_params=self.user_params,
-            regenerate=False,
+        inputs = p21.InputParameters(
             random_seed=self.initial_conditions_seed,
-            write=self.io_options["cache_mcmc"],
-            direc=self.io_options["cache_dir"],
+            cosmo_params=cosmo_params,
+            matter_options=self.matter_options,
+            astro_options=self.astro_options,
+            simulation_options=self.simulation_options,
+            astro_params=astro_params,
+        )
+        cache = OutputCache(self.io_options["cache_dir"])
+        coeval = p21.run_coeval(
+            out_redshifts=self.redshift,
+            inputs=inputs,
+            write=True,
+            regenerate=self.regenerate,
+            cache=cache,
             **self.global_params,
         )
 
@@ -448,21 +472,22 @@ class CoreCoevalModule(CoreBase):
         params :
             Parameter object from cosmoHammer
         """
-        ap_dict = copy.copy(self.astro_params.self)
-        cp_dict = copy.copy(self.cosmo_params.self)
+        ap_dict = copy.copy(self.astro_params.asdict())
+        cp_dict = copy.copy(self.cosmo_params.asdict()) 
 
+        # the dictionary always returns the full parameter set right?
         ap_dict.update(
             **{
                 k: getattr(params, k)
                 for k, v in params.items()
-                if k in self.astro_params.defining_dict
+                if k in self.astro_params.asdict()
             }
         )
         cp_dict.update(
             **{
                 k: getattr(params, k)
                 for k, v in params.items()
-                if k in self.cosmo_params.defining_dict
+                if k in self.cosmo_params.asdict()
             }
         )
 
