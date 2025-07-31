@@ -1424,7 +1424,7 @@ class LikelihoodNeutralFraction(LikelihoodBase):
         """Return a dictionary of model quantities from the context."""
         err = 0
         if self._use_coeval:
-            xHI = np.array([np.mean(x) for x in ctx.get("xHI")])
+            xHI = np.array([np.mean(x) for x in ctx.get("neutral_fraction")])
             redshifts = self.redshifts
         else:
             if self._use_tanh:
@@ -1437,8 +1437,8 @@ class LikelihoodNeutralFraction(LikelihoodBase):
                     redshifts = ctx.get("redshifts")
                     err = ctx.get("xHI_err")
             else:
-                xHI = ctx.get("lightcone").global_xHI
-                redshifts = ctx.get("lightcone").node_redshifts
+                xHI = ctx.get("lightcone").global_quantities["neutral_fraction"]
+                redshifts = ctx.get("lightcone").inputs.node_redshifts
         if xHI.ndim == 1:
             redshifts, xHI = np.sort([redshifts, xHI])
 
@@ -1446,8 +1446,8 @@ class LikelihoodNeutralFraction(LikelihoodBase):
 
     def computeLikelihood(self, model):
         """Compute the likelihood."""
-        n = model["xHI"].shape[0]
         xHI = np.atleast_2d(model["xHI"])
+        n = xHI.shape[0]
         lnprob = np.zeros(n)
         for i in range(n):
             if self._require_spline:
@@ -1466,7 +1466,7 @@ class LikelihoodNeutralFraction(LikelihoodBase):
                     sigma_t = sigma
                 if z in model["redshifts"]:
                     lnprob[i] += self.lnprob(
-                        xHI[model["redshifts"].index(z)], data, sigma_t
+                        xHI[i, model["redshifts"].tolist().index(z)], data, sigma_t
                     )
                 else:
                     lnprob[i] += self.lnprob(model_spline(z), data, sigma_t)
@@ -1482,6 +1482,11 @@ class LikelihoodNeutralFraction(LikelihoodBase):
             return -0.5 * ((data - model) / sigma) ** 2
         else:
             return 0
+
+    def store(self, model, storage):
+        """Store the model into backend storage."""
+        # add the power to the written data
+        storage.update({"xHI_mean": model["xHI"]})
 
 
 class LikelihoodNeutralFractionTwoSided(LikelihoodNeutralFraction):
