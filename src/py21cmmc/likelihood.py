@@ -2089,11 +2089,20 @@ class LikelihoodForest(LikelihoodBaseFile):
 
     required_cores = (core.CoreForest,)
 
-    def __init__(self, name="", observation="bosman_optimistic", *args, **kwargs):
+    def __init__(
+        self,
+        name="",
+        observation="bosman_optimistic",
+        n_realization=150,
+        store_tau_eff=False,
+        *args,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.name = str(name)
         self.observation = str(observation)
-        self.n_realization = 150
+        self.n_realization = n_realization
+        self.store_tau_eff = store_tau_eff
 
     def setup(self):
         """Setup instance."""
@@ -2235,6 +2244,11 @@ class LikelihoodForest(LikelihoodBaseFile):
             )
             return -np.inf
         return lnl
+
+    def store(self, model, storage):
+        """Store the model into backend storage."""
+        if self.store_tau_eff:
+            storage.update({"tau_eff_%s" % self.name: model})
 
 
 class Likelihood1DPowerLightconeUpper(Likelihood1DPowerLightcone):

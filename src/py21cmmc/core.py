@@ -844,10 +844,10 @@ class CoreForest(CoreLightConeModule):
         else:
             raise NotImplementedError("Use bosman_optimistic or bosman_pessimistic!")
 
-        if self.nlos * self.n_realization > self.user_params.HII_DIM**2:
+        if self.nlos * self.n_realization > self.simulation_options.HII_DIM**2:
             raise ValueError(
                 "You asked for %d realizations, larger than what the box has (Total los / needed los = %d / %d)! Increase HII_DIM!"
-                % (self.n_realization, self.user_params.HII_DIM**2, self.nlos)
+                % (self.n_realization, self.simulation_options.HII_DIM**2, self.nlos)
             )
 
     def setup(self):
@@ -942,8 +942,8 @@ class CoreForest(CoreLightConeModule):
         if not lc:
             raise NotImplementedError("A lightcone core is required!")
         lightcone_redshifts = lc.lightcone_redshifts
-        lightcone_distances = lc.lightcone_distances
-        total_los = lc.user_params.HII_DIM**2
+        lightcone_distances = lc.lightcone_distances.to("Mpc").value
+        total_los = lc.simulation_options.HII_DIM**2
 
         index_right = np.where(
             lightcone_distances
@@ -989,19 +989,27 @@ class CoreForest(CoreLightConeModule):
                 f_rescale += (self.redshift[0] - 5.7) * ctx.getParams().f_rescale_slope
 
         for jj in range(self.n_realization):
-            gamma_bg = lc.Gamma12_box[:, :, index_left:index_right].reshape(
-                [total_los, index_right - index_left]
-            )[jj :: int(total_los / self.nlos)][: self.nlos]
+            gamma_bg = lc.lightcones["ionisation_rate_G12"][
+                :, :, index_left:index_right
+            ].reshape([total_los, index_right - index_left])[
+                jj :: int(total_los / self.nlos)
+            ][
+                : self.nlos
+            ]
             delta = (
-                lc.density[:, :, index_left:index_right].reshape(
+                lc.lightcones["density"][:, :, index_left:index_right].reshape(
                     [total_los, index_right - index_left]
                 )[jj :: int(total_los / self.nlos)][: self.nlos]
                 + 1.0
             )
             temp = (
-                lc.temp_kinetic_all_gas[:, :, index_left:index_right].reshape(
-                    [total_los, index_right - index_left]
-                )[jj :: int(total_los / self.nlos)][: self.nlos]
+                lc.lightcones["kinetic_temperature"][
+                    :, :, index_left:index_right
+                ].reshape([total_los, index_right - index_left])[
+                    jj :: int(total_los / self.nlos)
+                ][
+                    : self.nlos
+                ]
                 / 1e4
             )
             tau_lyman_alpha = self.tau_GP(
