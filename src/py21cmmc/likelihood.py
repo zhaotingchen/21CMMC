@@ -1699,11 +1699,15 @@ class LikelihoodLuminosityFunction(LikelihoodBaseFile):
     name : str, optional
         A name for the instance. This is used to pair it with a particular core
         instance.
+    store_lf : bool, optional
+        Whether to store the luminosity function in the blob. Default is False.
     """
 
     required_cores = ((core.CoreLuminosityFunction, core.Core21cmEMU),)
 
-    def __init__(self, *args, name="", mag_brightest=-20.0, z=None, **kwargs):
+    def __init__(
+        self, *args, name="", mag_brightest=-20.0, z=None, store_lf=False, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         if self.datafile is not None and len(self.datafile) != 1:
             raise ValueError(
@@ -1717,6 +1721,7 @@ class LikelihoodLuminosityFunction(LikelihoodBaseFile):
         self.z = z
         self.name = str(name)
         self.mag_brightest = mag_brightest
+        self.store_lf = store_lf
 
     def setup(self):
         """Setup instance."""
@@ -1887,6 +1892,11 @@ class LikelihoodLuminosityFunction(LikelihoodBaseFile):
             return [{"sigma": [s(m["Muv"]) for s, m in zip(sig, model)]}]
         else:
             return [{"sigma": sig}]
+
+    def store(self, model, storage):
+        """Store the model into backend storage."""
+        if self.store_lf:
+            storage.update({f"lf_{self.name}": model["lfunc"]})
 
 
 class LikelihoodEDGES(LikelihoodBaseFile):
