@@ -301,6 +301,8 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
         Whether to ignore the kpar=0 when generating the power spectrum.
     ignore_k_zero : bool, optional
         Whether to ignore the ``|k| = 0`` mode when generating the power spectrum.
+    store_pscoeval : bool, optional
+        Whether to store the power spectrum in the blob. Default is True.
 
     Other Parameters
     ----------------
@@ -352,6 +354,7 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
         ignore_kpar_zero=False,
         ignore_k_zero=False,
         name="",
+        store_pscoeval=True,
         *args,
         **kwargs,
     ):
@@ -377,6 +380,7 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
         self.ignore_kperp_zero = ignore_kperp_zero
         self.ignore_kpar_zero = ignore_kpar_zero
         self.name = name
+        self.store_pscoeval = store_pscoeval
 
     def _check_data_format(self):
         for i, d in enumerate(self.data):
@@ -660,8 +664,9 @@ class Likelihood1DPowerCoeval(LikelihoodBaseFile):
         storage backend.
         """
         # add the power to the written data
-        for i, m in enumerate(model):
-            storage.update({k + "_z%s" % self.redshift[i]: v for k, v in m.items()})
+        if self.store_pscoeval:
+            for i, m in enumerate(model):
+                storage.update({k + "_z%s" % self.redshift[i]: v for k, v in m.items()})
 
     @cached_property
     def paired_core(self):
@@ -694,14 +699,22 @@ class Likelihood1DPowerLightcone(Likelihood1DPowerCoeval):
     but only when used with ``Core21cmEMU``.
 
     Since most of the functionality is the same, please see the other documentation for details.
+
+    Additional Parameters
+    ---------------------
+    nchunks : int, optional
+        Number of chunks to split the lightcone into. Default is 1.
+    store_pslc : bool, optional
+        Whether to store the power spectrum in the blob. Default is True.
     """
 
     required_cores = ((core.CoreLightConeModule, core.Core21cmEMU),)
 
-    def __init__(self, *args, datafile="", nchunks=1, **kwargs):
+    def __init__(self, *args, datafile="", nchunks=1, store_pslc=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.nchunks = nchunks
         self.datafile = [datafile] if isinstance(datafile, (str, Path)) else datafile
+        self.store_pslc = store_pslc
 
     @classmethod
     def from_builtin_data(cls, datafile="", **kwargs):
@@ -875,13 +888,14 @@ class Likelihood1DPowerLightcone(Likelihood1DPowerCoeval):
     def store(self, model, storage):
         """Store the model into backend storage."""
         # add the power to the written data
-        for i, m in enumerate(model):
-            if isinstance(self.paired_core, core.Core21cmEMU):
-                if isinstance(m, list):
-                    for j, n in enumerate(m):
-                        storage.update({k + "_%s" % j: v for k, v in n.items()})
-            else:
-                storage.update({k + "_%s" % i: v for k, v in m.items()})
+        if self.store_pslc:
+            for i, m in enumerate(model):
+                if isinstance(self.paired_core, core.Core21cmEMU):
+                    if isinstance(m, list):
+                        for j, n in enumerate(m):
+                            storage.update({k + "_%s" % j: v for k, v in n.items()})
+                else:
+                    storage.update({k + "_%s" % i: v for k, v in m.items()})
 
     @cached_property
     def paired_core(self):
@@ -1173,6 +1187,12 @@ class LikelihoodPlanck(LikelihoodBase):
     tau_sigma_l : float
         One sigma errors for the optical depth constraint.
         By default, it is 0.0066 from Planck 2018 (2006.16828)
+    lc_use_node_redshifts : bool, optional
+        If True, the global xHI is interpolated from the coeval boxes at node redshifts.
+        If False, the lightcone slices and their redshifts are used.
+        Default is True.
+    store_cmbtau : bool, optional
+        Whether to store the CMB optical depth in the blob. Default is True.
     """
 
     required_cores = (
@@ -1186,6 +1206,7 @@ class LikelihoodPlanck(LikelihoodBase):
         tau_sigma_u=0.0073,
         tau_sigma_l=0.0066,
         lc_use_node_redshifts=True,
+        store_cmbtau=True,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -1202,6 +1223,7 @@ class LikelihoodPlanck(LikelihoodBase):
         self.z_extrap_min = 5.0
         self.z_extrap_max = 30.0
         self.lc_use_node_redshifts = lc_use_node_redshifts
+        self.store_cmbtau = store_cmbtau
 
     def computeLikelihood(self, model):
         """
@@ -1317,7 +1339,8 @@ class LikelihoodPlanck(LikelihoodBase):
 
     def store(self, model, storage):
         """Store the model into backend storage."""
-        storage.update({"tau_cmb": model["tau"]})
+        if self.store_cmbtau:
+            storage.update({"tau_cmb": model["tau"]})
 
 
 class LikelihoodNeutralFraction(LikelihoodBase):
@@ -1340,7 +1363,7 @@ class LikelihoodNeutralFraction(LikelihoodBase):
     )
     threshold = 0.06
 
-    def __init__(self, redshift=5.9, xHI=0.06, xHI_sigma=0.05):
+    def __init__(self, redshift=5.9, xHI=0.06, xHI_sigma=0.05, store_xhi=False):
         """
         Neutral fraction likelihood/prior.
 
@@ -1359,11 +1382,13 @@ class LikelihoodNeutralFraction(LikelihoodBase):
             Measured values of the neutral fraction, corresponding to `redshift`.
         xHI_sigma : float or list of floats
             One-sided uncertainty of measurements.
+        store_xhi : bool, optional
+            Whether to store the neutral fraction in the blob. Default is False.
         """
         self.redshift = _ensure_iter(redshift)
         self.xHI = _ensure_iter(xHI)
         self.xHI_sigma = _ensure_iter(xHI_sigma)
-
+        self.store_xhi = store_xhi
         # By default, setup as if using coeval boxes.
         self.redshifts = (
             []
@@ -1504,8 +1529,9 @@ class LikelihoodNeutralFraction(LikelihoodBase):
 
     def store(self, model, storage):
         """Store the model into backend storage."""
-        # add the power to the written data
-        storage.update({"xHI_mean": model["xHI"]})
+        if self.store_xhi:
+            # add the global xHI to the written data
+            storage.update({"xHI_mean": model["xHI"]})
 
 
 class LikelihoodNeutralFractionTwoSided(LikelihoodNeutralFraction):
