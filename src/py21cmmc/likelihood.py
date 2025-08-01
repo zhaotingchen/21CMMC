@@ -1797,6 +1797,10 @@ class LikelihoodLuminosityFunction(LikelihoodBaseFile):
             raise ValueError(
                 "You've got more than one CoreLuminosityFunction / Core21cmEMU with the same name -- they will overwrite each other!"
             )
+        if len(paired) == 0:
+            raise ValueError(
+                "No CoreLuminosityFunction / Core21cmEMU with the same name found!"
+            )
         return paired[0]
 
     @property
@@ -2121,6 +2125,8 @@ class LikelihoodForest(LikelihoodBaseFile):
             raise ValueError(
                 "You've got more than one CoreForest with the same name -- they will overwrite each other!"
             )
+        if len(paired) == 0:
+            raise ValueError("No CoreForest with the same name found!")
         return paired[0]
 
     @property
@@ -2377,6 +2383,8 @@ class Likelihood1DPowerLightconeUpper(Likelihood1DPowerLightcone):
                 paired.append(c)
         if len(paired) > 1:
             raise ValueError(
-                "You've got more than one 21cmEMU with the same name -- they will overwrite each other!"
+                "You've got more than one Core21cmEMU with the same name -- they will overwrite each other!"
             )
+        if len(paired) == 0:
+            raise ValueError("No Core21cmEMU with the same name found!")
         return paired[0]

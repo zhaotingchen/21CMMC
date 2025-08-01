@@ -10,6 +10,7 @@ import logging
 import numpy as np
 import py21cmfast as p21
 import warnings
+from operator import attrgetter
 from os import path
 from py21cmfast.io.caching import OutputCache
 from scipy.interpolate import interp1d
@@ -458,11 +459,15 @@ class CoreCoevalModule(CoreBase):
             cache=cache,
             **self.global_params,
         )
+        # coeval is reshuffled in the order of redshift, so we need to get the redshift of each coeval
+        coeval_redshifts = [c.redshift for c in coeval]
+        indices = np.where(np.array(self.redshift)[:, None] == coeval_redshifts)[1]
 
         logger.debug(f"Adding {self.ctx_variables} to context data")
         for key in self.ctx_variables:
             try:
-                ctx.add(key, [getattr(c, key) for c in coeval])
+                # ctx.add(key, [getattr(c, key) for c in coeval])
+                ctx.add(key, [attrgetter(key)(coeval[indx]) for indx in indices])
             except AttributeError:
                 raise ValueError(f"ctx_variable {key} not an attribute of Coeval")
 
@@ -665,8 +670,8 @@ class CoreLuminosityFunction(CoreCoevalModule):
         self.name = str(name)
         self.n_muv_bins = n_muv_bins
         super().__init__(**kwargs)
-        if cosmo_params is not None:
-            self.cosmo_params = p21.CosmoParams(**cosmo_params)
+        # if cosmo_params is not None:
+        #    self.cosmo_params = p21.CosmoParams(**cosmo_params)
 
     def setup(self):
         """Run post-init setup."""
@@ -679,9 +684,9 @@ class CoreLuminosityFunction(CoreCoevalModule):
 
     def run(self, astro_params, cosmo_params, ctx):
         """Return the luminosity function for given parameters."""
-        if self.flag_options.USE_MINI_HALOS:
+        if self.astro_options.USE_MINI_HALOS:
             lc = ctx.get("lightcone")
-            z_all = np.array(lc.node_redshifts)[::-1]
+            z_all = np.array(lc.inputs.node_redshifts)[::-1]
             mturnovers = 10 ** interp1d(z_all, np.array(lc.log10_mturnovers)[::-1])(
                 self.redshift
             )
@@ -692,22 +697,26 @@ class CoreLuminosityFunction(CoreCoevalModule):
             N = len(astro_params)
         else:
             N = 1
+            astro_params = [astro_params]
         Muv = []
         Mhalo = []
         lfunc = []
         for i in range(N):
+            ip = p21.InputParameters(
+                random_seed=1,
+                cosmo_params=cosmo_params,
+                matter_options=self.matter_options,
+                astro_options=self.astro_options,
+                simulation_options=self.simulation_options,
+                astro_params=astro_params[i],
+            )
             muv, mhalo, lf = p21.compute_luminosity_function(
-                mturnovers=mturnovers if self.flag_options.USE_MINI_HALOS else None,
+                mturnovers=mturnovers if self.astro_options.USE_MINI_HALOS else None,
                 mturnovers_mini=mturnovers_mini
-                if self.flag_options.USE_MINI_HALOS
+                if self.astro_options.USE_MINI_HALOS
                 else None,
                 redshifts=self.redshift,
-                astro_params=astro_params[i]
-                if not isinstance(astro_params, p21.AstroParams)
-                else astro_params,
-                flag_options=self.flag_options,
-                cosmo_params=cosmo_params,
-                user_params=self.user_params,
+                inputs=ip,
                 nbins=self.n_muv_bins,
             )
             Muv.append(muv)
